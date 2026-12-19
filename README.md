@@ -1,0 +1,24 @@
+# Smart Room Simulator
+
+The project is split into levels. Level 1 is the 5.00 m × 4.00 m Smart Office.
+
+## Open it
+
+Double-click `index.html` to open it in Chrome or Edge. Nothing to install.
+The 3D view loads the free Three.js library from `cdn.jsdelivr.net`, so it needs
+internet. The 2D plan works offline.
+
+## Use it
+
+- **2D + 3D / 2D / 3D**: choose which views to show.
+- **3D**: drag to orbit, right-drag to pan, scroll to zoom. The camera buttons jump to set views.
+  "Cut away walls" hides the walls between you and the room.
+- **Devices**: switch the light, AC and camera on or off, move the shutter, lock or unlock the door and open it.
+- **Click any object** in either view to see its id and data. Use that id when you ask the AI for changes,
+  for example "move desk-2 0.3 m east" or "make the window 2.5 m wide".
+- **Show ids** labels everything in the 2D plan.
+- **Copy level data** copies the current room, including device states, to paste into a chat.
+
+## Next levels
+
+Ask the AI to "make Level 2" and say what changes. It follows `AI_GUIDE.md`.

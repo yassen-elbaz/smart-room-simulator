@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smart Room Simulator</title>
+  <meta name="claude:search" content="A smart office room simulator shown as a 2D floor plan and an interactive 3D view side by side. You orbit the 3D room, click furniture to see its data, and switch smart devices: light, AC, roller shutter, door lock and camera. It works like a small home-automation or interior-design sandbox built in levels.">
+
+  <link rel="stylesheet" href="css/style.css">
+
+  <!-- Three.js (3D library) is loaded from the jsdelivr CDN. Nothing is installed. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script src="engine/core.js"></script>
+  <script src="engine/catalog.js"></script>
+  <script src="engine/plan2d.js"></script>
+  <script src="engine/view3d.js"></script>
+  <script src="engine/app.js"></script>
+  <script src="levels/manifest.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="pill" id="levelPill">Level</span>
+      <h1 id="title">Smart Room</h1>
+    </div>
+    <div class="toolbar">
+      <select id="levelSelect" aria-label="Level"></select>
+      <div class="seg" id="viewSeg">
+        <button data-view="split" class="on">2D + 3D</button>
+        <button data-view="2d">2D</button>
+        <button data-view="3d">3D</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="labelsChk"> Show ids</label>
+      <button id="copyBtn">Copy level data</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+  </header>
+
+  <main id="main" data-view="split">
+    <section class="panel" id="panel2d">
+      <div class="panel-title">2D Floor Plan</div>
+      <div id="plan"></div>
+    </section>
+
+    <section class="panel" id="panel3d">
+      <div class="panel-title">3D View</div>
+      <div class="cam-btns">
+        <button data-cam="overview">Overview</button>
+        <button data-cam="door">From door</button>
+        <button data-cam="window">From window</button>
+        <button data-cam="top">Top</button>
+        <label class="chk"><input type="checkbox" id="cutChk" checked> Cut away walls</label>
+      </div>
+      <div id="view3d"></div>
+      <div id="msg3d" hidden>The 3D view needs an internet connection to load Three.js from cdn.jsdelivr.net. The 2D plan still works.</div>
+      <div class="hint">Drag to orbit · right-drag to pan · scroll to zoom · click to select</div>
+    </section>
+
+    <aside id="side">
+      <h2>Devices</h2>
+      <div id="devices"></div>
+      <h2>Selected</h2>
+      <div id="selected"></div>
+      <h2>Checks</h2>
+      <ul id="checks"></ul>
+      <h2>Key features</h2>
+      <ul id="features"></ul>
+    </aside>
+  </main>
+
+  <script type="module">
+    let libs = {};
+    try {
+      const THREE = await import('three');
+      const { OrbitControls } = await import('three/addons/controls/OrbitControls.js');
+      libs = { THREE, OrbitControls };
+    } catch (e) {
+      console.warn('Three.js could not be loaded:', e);
+    }
+    App.boot(libs);
+  </script>
+</body>
+</html>
