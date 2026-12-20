@@ -72,6 +72,11 @@ button:disabled { opacity: 0.45; cursor: default; }
 details { margin-top: 10px; }
 summary { cursor: pointer; }
 #plan .item.ceiling { opacity: 0.9; }
+#plan .room-name text {
+  font-size: 0.15px; text-anchor: middle; fill: #6d665d; font-weight: 600;
+  paint-order: stroke; stroke: rgba(255,255,255,0.85); stroke-width: 0.04px;
+}
+#plan .room-name text.area { font-size: 0.11px; font-weight: 400; }
 #plan .sel-outline { fill: rgba(47,124,246,0.06); stroke: var(--accent); stroke-width: 0.022; stroke-dasharray: 0.06 0.04; }
 #plan .lbl {
   font-size: 0.11px; text-anchor: middle; fill: #1a3d7a; font-weight: 600;

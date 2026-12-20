@@ -8,7 +8,7 @@
   const View3D = {};
   let THREE, OrbitControls, M;
   let renderer, scene, camera, controls, host, onSelect;
-  let root = null, prep = null, walls = [], ceiling = null, selBox = null;
+  let root = null, prep = null, walls = [], ceilings = [], selBox = null;
   let autoCut = true;
   const rad = (d) => (d * Math.PI) / 180;
 
@@ -112,15 +112,15 @@
     return g;
   }
 
-  function makeCtx(p, frame, hostId) {
+  function makeCtx(p, frame, hostId, room) {
     return {
-      room: p.room,
+      room: room || p.room,
       frame,
       attach(parent, hostInfo) {
         p.objects
           .filter((o) => o.attachedTo === hostId)
           .forEach((o) => {
-            const ctx = Object.assign(makeCtx(p, frame, o.id), { host: hostInfo });
+            const ctx = Object.assign(makeCtx(p, frame, o.id, room), { host: hostInfo });
             parent.add(tag(Catalog.get(o.type).model(o, M, ctx), o.id));
           });
       },
@@ -128,20 +128,25 @@
   }
 
   /* ---------- outside: ground, trees, sun, sky light ---------- */
-  function buildEnvironment(room) {
-    const W = room.width, D = room.depth;
+  function buildEnvironment(p) {
+    const B = p.bounds, cx = (B.minX + B.maxX) / 2, cz = (B.minZ + B.maxZ) / 2;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), M.mat('#9dbb7d', { roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(W / 2, -0.1, D / 2);
+    ground.position.set(cx, -0.1, cz);
     ground.receiveShadow = true;
     root.add(ground);
+    // paved forecourt along the south (street) side
+    const pave = M.box(root, B.maxX - B.minX + 3, 0.04, 3.2, M.mat('#b9b3aa', { roughness: 0.9 }), cx, -0.08, B.maxZ + 1.6);
+    pave.castShadow = false;
 
     const trunk = M.mat('#6b4f35', { roughness: 0.9 });
     const leaves = ['#4f8a3c', '#5f9e45', '#3f7a33', '#6aa84f'];
     const trees = [];
-    // a row of trees behind the window (north), seen through the glass
-    for (let i = 0; i < 8; i++) trees.push([-2.2 + i * 1.35, -4.2 - (i % 3) * 1.2, 0.75 + (i % 2) * 0.25]);
-    trees.push([-4, 0.5, 0.8], [-4.5, 3.5, 0.9]);
+    // a row of trees behind the building (north), seen through the window
+    const n = Math.max(8, Math.round((B.maxX - B.minX + 4) / 1.35));
+    for (let i = 0; i < n; i++) trees.push([B.minX - 2.0 + i * 1.35, B.minZ - 4.0 - (i % 3) * 1.2, 0.75 + (i % 2) * 0.25]);
+    trees.push([B.minX - 4, cz - 1.5, 0.8], [B.minX - 4.5, cz + 1.5, 0.9]);
+    const W = B.maxX - B.minX, D = B.maxZ - B.minZ, half = Math.max(W, D) / 2 + 3;
     trees.forEach(([x, z, r], i) => {
       const tr = M.cyl(root, 0.07, 0.1, 1.3, trunk, x, 0.55, z);
       tr.castShadow = false;
@@ -153,22 +158,20 @@
     root.add(new THREE.HemisphereLight('#ffffff', '#e2d8ca', 0.75));
     root.add(new THREE.AmbientLight('#ffffff', 0.18));
     const sun = new THREE.DirectionalLight('#fff0d8', 2.8);
-    sun.position.set(W / 2 - 2, 6, -5);
-    sun.target.position.set(W / 2, 0, D / 2);
+    sun.position.set(cx - 2, 6, cz - 7);
+    sun.target.position.set(cx, 0, cz);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const sc = sun.shadow.camera;
-    sc.left = -7; sc.right = 7; sc.top = 7; sc.bottom = -7; sc.near = 0.5; sc.far = 30;
+    sc.left = -half; sc.right = half; sc.top = half; sc.bottom = -half; sc.near = 0.5; sc.far = 40;
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.02;
     root.add(sun, sun.target);
   }
 
   /* ---------- floor, ceiling, walls with openings cut out ---------- */
-  function buildShell(p) {
-    const room = p.room, W = room.width, D = room.depth, H = room.height, t = room.wallThickness;
-    M.box(root, W + 2 * t, 0.1, D + 2 * t, M.mat('#8f8a83'), W / 2, -0.05, D / 2);
-
+  function buildFloor(room) {
+    const { width: W, depth: D } = room, ox = room.origin.x, oz = room.origin.z;
     const fl = room.floor || {}, ts = fl.tileSize || 0.6;
     const tex = M.texture(256, 256, (c, w, h) => {
       c.fillStyle = fl.color || '#e6dfd5';
@@ -180,48 +183,69 @@
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(W / ts, D / ts);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D),
-      new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.32, clearcoat: 0.35, clearcoatRoughness: 0.25 }));
+      new THREE.MeshPhysicalMaterial({ map: tex, roughness: fl.roughness != null ? fl.roughness : 0.32, clearcoat: fl.gloss != null ? fl.gloss : 0.35, clearcoatRoughness: 0.25 }));
     floor.rotation.x = -Math.PI / 2;
-    floor.position.set(W / 2, 0.002, D / 2);
+    floor.position.set(ox + W / 2, 0.002, oz + D / 2);
     floor.receiveShadow = true;
     root.add(floor);
+  }
 
-    const cmat = M.mat(room.ceilingColor || '#f4f1ec', { roughness: 0.9 });
-    M.box(root, W + 2 * t, 0.06, D + 2 * t, cmat, W / 2, H + 0.03, D / 2);
-    ceiling = { mat: cmat, hidden: false };
-
+  /* Walls: inside face in the room's colour, outside face in the facade colour
+     (or the neighbouring room's colour for a shared wall), top in a dark
+     "section cut" tone like a drawing. */
+  function buildShell(p) {
+    const B = p.bounds;
+    M.box(root, B.maxX - B.minX, 0.1, B.maxZ - B.minZ, M.mat('#8f8a83'), (B.minX + B.maxX) / 2, -0.05, (B.minZ + B.maxZ) / 2);
     walls = [];
-    Core.WALLS.forEach((name) => {
-      const w = Core.wall(room, name);
-      const mat = M.mat(room.wallColor || '#dccfbe', { roughness: 0.92 });
-      const g = new THREE.Group();
-      const o = w.at(w.length / 2);
-      g.position.set(o.x, 0, o.z);
-      g.rotation.y = -rad(w.rot);
-      Core.wallPieces(room, name, p.openings).forEach((pc) => {
-        const len = pc.a1 - pc.a0, hh = pc.y1 - pc.y0;
-        if (len <= 0.001 || hh <= 0.001) return;
-        M.box(g, len, hh, t, mat, w.sign * ((pc.a0 + pc.a1) / 2 - w.length / 2), pc.y0 + hh / 2, -t / 2);
+    ceilings = [];
+    p.rooms.forEach((room) => {
+      const { width: W, depth: D, height: H, wallThickness: t } = room, ox = room.origin.x, oz = room.origin.z;
+      buildFloor(room);
+      const cmat = M.mat(room.ceilingColor || '#f4f1ec', { roughness: 0.9 });
+      M.box(root, W + 2 * t, 0.06, D + 2 * t, cmat, ox + W / 2, H + 0.03, oz + D / 2);
+      ceilings.push({ mats: [cmat], height: H, hidden: false });
+
+      Core.WALLS.forEach((name) => {
+        const w = Core.wall(room, name);
+        const inMat = M.mat(room.wallColor || '#dccfbe', { roughness: 0.92 });
+        const nb = room._faces[name];
+        const outMat = M.mat(nb ? nb.wallColor || '#dccfbe' : room.exteriorColor || room.wallColor || '#dccfbe', { roughness: 0.92 });
+        const cutMat = M.mat('#7d756b', { roughness: 0.95 });
+        // box faces: +x, -x, +y (top), -y, +z (room side), -z (outside)
+        const mats = [inMat, inMat, cutMat, inMat, inMat, outMat];
+        const g = new THREE.Group();
+        const o = w.at(w.length / 2);
+        g.position.set(o.x, 0, o.z);
+        g.rotation.y = -rad(w.rot);
+        Core.wallPieces(room, name, p.openings).forEach((pc) => {
+          const len = pc.a1 - pc.a0, hh = pc.y1 - pc.y0;
+          if (len <= 0.001 || hh <= 0.001) return;
+          M.box(g, len, hh, t, mats, w.sign * ((pc.a0 + pc.a1) / 2 - w.length / 2), pc.y0 + hh / 2, -t / 2);
+        });
+        root.add(g);
+        const into = Core.rotate(w.rot, 0, 1);
+        walls.push({ mats: [inMat, outMat, cutMat], center: new THREE.Vector3(o.x, H / 2, o.z), out: new THREE.Vector3(-into.x, 0, -into.z), hidden: false });
       });
-      root.add(g);
-      const into = Core.rotate(w.rot, 0, 1);
-      walls.push({ mat, center: new THREE.Vector3(o.x, H / 2, o.z), out: new THREE.Vector3(-into.x, 0, -into.z), hidden: false });
     });
   }
 
-  /* Walls between the camera and the room become invisible but keep
-     casting shadows, so the room reads like a doll's house. */
+  /* Walls between the camera and the building become invisible but keep
+     casting shadows, so it reads like a doll's house. When the camera is
+     inside a room, every wall stays visible. */
   function setHidden(rec, hide) {
     if (rec.hidden === hide) return;
     rec.hidden = hide;
-    rec.mat.colorWrite = !hide;
-    rec.mat.depthWrite = !hide;
+    rec.mats.forEach((m) => {
+      m.colorWrite = !hide;
+      m.depthWrite = !hide;
+    });
   }
   function updateCutaway() {
     if (!prep) return;
     const cp = camera.position;
-    walls.forEach((w) => setHidden(w, autoCut && cp.clone().sub(w.center).dot(w.out) > 0));
-    if (ceiling) setHidden(ceiling, autoCut && cp.y > prep.room.height);
+    const inside = prep.rooms.some((r) => cp.y < r.height && Core.inRoom(r, cp.x, cp.z, 0));
+    walls.forEach((w) => setHidden(w, autoCut && !inside && cp.clone().sub(w.center).dot(w.out) > 0));
+    ceilings.forEach((c) => setHidden(c, autoCut && cp.y > c.height));
   }
 
   View3D.build = function (p, opts) {
@@ -234,12 +258,12 @@
     root = new THREE.Group();
     scene.add(root);
     selBox = null;
-    buildEnvironment(p.room);
+    buildEnvironment(p);
     buildShell(p);
 
     p.openings.forEach((op) => {
-      const fr = Core.openingFrame(p.room, op);
-      const g = Catalog.get(op.type).model(op, M, makeCtx(p, fr, op.id));
+      const fr = Core.openingFrame(op._room, op);
+      const g = Catalog.get(op.type).model(op, M, makeCtx(p, fr, op.id, op._room));
       g.position.set(fr.x, 0, fr.z);
       g.rotation.y = -rad(fr.rot);
       root.add(tag(g, op.id));
@@ -247,7 +271,8 @@
     p.objects
       .filter((o) => !o.attachedTo)
       .forEach((o) => {
-        const g = Catalog.get(o.type).model(o, M, makeCtx(p, null, o.id));
+        const room = Core.roomAt(p, o.position.x, o.position.z) || p.room;
+        const g = Catalog.get(o.type).model(o, M, makeCtx(p, null, o.id, room));
         g.position.set(o.position.x, o._elev, o.position.z);
         g.rotation.y = -rad(o.rotation || 0);
         root.add(tag(g, o.id));
@@ -259,16 +284,37 @@
 
   View3D.setCamera = function (name) {
     if (!prep) return;
-    const r = prep.room, W = r.width, D = r.depth;
-    const P = {
-      overview: { pos: [W / 2 + 4.3, 5.4, D + 4.6], tgt: [W / 2, 0.6, D / 2] },
-      door: { pos: [1.45, 1.6, D - 0.25], tgt: [2.75, 1.25, 0.2] },
-      window: { pos: [W / 2 + 0.6, 1.6, 0.45], tgt: [W / 2 - 0.4, 1.0, D] },
-      top: { pos: [W / 2, 9.5, D / 2 + 0.001], tgt: [W / 2, 0, D / 2] },
+    // "door" and "window" views are in the first room; "room:<id>" looks round any room
+    const r = prep.room, W = r.width, D = r.depth, ox = r.origin.x, oz = r.origin.z;
+    const B = prep.bounds, bw = B.maxX - B.minX, bd = B.maxZ - B.minZ;
+    const cx = (B.minX + B.maxX) / 2, cz = (B.minZ + B.maxZ) / 2, k = Math.max(bw / 5.3, bd / 4.3, 1);
+    let P = {
+      overview: { pos: [cx + 4.3 * k, 5.4 * k, cz + 4.6 * k], tgt: [cx, 0.6, cz] },
+      door: { pos: [ox + 1.45, 1.6, oz + D - 0.25], tgt: [ox + 2.75, 1.25, oz + 0.2] },
+      window: { pos: [ox + W / 2 + 0.6, 1.6, oz + 0.45], tgt: [ox + W / 2 - 0.4, 1.0, oz + D] },
+      top: { pos: [cx, 9.5 * k, cz + 0.001], tgt: [cx, 0, cz] },
     }[name] || null;
+    if (!P && name.startsWith('room:')) {
+      // from outside the room's east side, above it; the walls in between are cut away
+      const rr = prep.rooms.find((x) => 'room:' + x.id === name);
+      if (rr) {
+        const rx = rr.origin.x, rz = rr.origin.z;
+        // far enough back that the room's length fits the view's width
+        const hf = 2 * Math.atan(Math.tan(rad(camera.fov / 2)) * camera.aspect);
+        const dist = Math.max(6, (rr.depth * 1.05) / (2 * Math.tan(hf / 2)));
+        const dir = new THREE.Vector3(1, 0.62, 0.12).normalize().multiplyScalar(dist);
+        const t = [rx + rr.width / 2, 0.45, rz + rr.depth / 2];
+        P = { pos: [t[0] + dir.x, t[1] + dir.y, t[2] + dir.z], tgt: t };
+      }
+    }
     if (!P) return;
-    camera.position.set(...P.pos);
-    controls.target.set(...P.tgt);
+    View3D.setView(P.pos, P.tgt);
+  };
+
+  /** Put the camera at pos [x, y, z] looking at tgt [x, y, z] (metres). */
+  View3D.setView = function (pos, tgt) {
+    camera.position.set(...pos);
+    controls.target.set(...tgt);
     controls.update();
   };
 
@@ -311,7 +357,8 @@
     ray.setFromCamera(v, camera);
     for (const h of ray.intersectObject(root, true)) {
       const m = h.object;
-      if (!m.isMesh || (m.material && m.material.colorWrite === false)) continue;
+      const mat0 = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (!m.isMesh || (mat0 && mat0.colorWrite === false)) continue;
       let o = m;
       while (o && !o.userData.pickId) o = o.parent;
       onSelect(o ? o.userData.pickId : null);

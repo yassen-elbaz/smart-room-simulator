@@ -61,54 +61,78 @@
     el.addEventListener('pointercancel', end);
   };
 
-  function ctxFor(p, frame, hostId) {
+  function ctxFor(p, frame, hostId, room) {
     return {
-      room: p.room,
+      room: room || p.room,
       frame,
       attached(host) {
         return p.objects
           .filter((o) => o.attachedTo === hostId)
-          .map((o) => `<g data-id="${esc(o.id)}" class="item">${Catalog.get(o.type).plan(o, Object.assign(ctxFor(p, frame, o.id), { host }))}</g>`)
+          .map((o) => `<g data-id="${esc(o.id)}" class="item">${Catalog.get(o.type).plan(o, Object.assign(ctxFor(p, frame, o.id, room), { host }))}</g>`)
           .join('');
       },
     };
   }
 
+  // mix a #rrggbb colour toward white (k = 0..1), for pale plan floors
+  function pale(hex, k) {
+    const n = parseInt(String(hex || '#e6dfd5').slice(1), 16);
+    const ch = (v) => Math.round(v + (255 - v) * k).toString(16).padStart(2, '0');
+    return '#' + ch((n >> 16) & 255) + ch((n >> 8) & 255) + ch(n & 255);
+  }
+
+  function dimLine(x1, y1, x2, y2, label, vertical) {
+    const tick = vertical
+      ? `<line x1="${f(x1 - 0.08)}" y1="${f(y1)}" x2="${f(x1 + 0.08)}" y2="${f(y1)}"/><line x1="${f(x2 - 0.08)}" y1="${f(y2)}" x2="${f(x2 + 0.08)}" y2="${f(y2)}"/>`
+      : `<line x1="${f(x1)}" y1="${f(y1 - 0.08)}" x2="${f(x1)}" y2="${f(y1 + 0.08)}"/><line x1="${f(x2)}" y1="${f(y2 - 0.08)}" x2="${f(x2)}" y2="${f(y2 + 0.08)}"/>`;
+    const text = vertical
+      ? `<text transform="translate(${f(x1 - 0.1)} ${f((y1 + y2) / 2)}) rotate(-90)" font-size="0.17" text-anchor="middle" stroke="none" fill="#222">${label}</text>`
+      : `<text x="${f((x1 + x2) / 2)}" y="${f(y1 - 0.09)}" font-size="0.17" text-anchor="middle" stroke="none" fill="#222">${label}</text>`;
+    return `<g stroke="#222" stroke-width="0.012"><line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" marker-start="url(#arr)" marker-end="url(#arr)"/>${tick}${text}</g>`;
+  }
+
   Plan2D.render = function (p, opts) {
     opts = opts || {};
-    const r = p.room, W = r.width, D = r.depth, t = r.wallThickness;
-    const fl = r.floor || {}, ts = fl.tileSize || 0.6;
-    const m = 0.85;
-    let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-m} ${-m} ${f(W + m + 0.35)} ${f(D + m + 0.35)}" preserveAspectRatio="xMidYMid meet">`;
-    s += `<defs>
-      <pattern id="tiles" patternUnits="userSpaceOnUse" width="${ts}" height="${ts}">
-        <rect width="${ts}" height="${ts}" fill="#f4f0eb"/>
-        <path d="M ${ts} 0 L 0 0 0 ${ts}" fill="none" stroke="#e1d9cf" stroke-width="0.01"/>
-      </pattern>
-      <clipPath id="roomClip"><rect x="0" y="0" width="${W}" height="${D}"/></clipPath>
+    const B = p.bounds, m = 0.9;
+    let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${f(B.minX - m)} ${f(B.minZ - m)} ${f(B.maxX - B.minX + 2 * m)} ${f(B.maxZ - B.minZ + 2 * m)}" preserveAspectRatio="xMidYMid meet">`;
+    s += '<defs>';
+    p.rooms.forEach((r, i) => {
+      const fl = r.floor || {}, ts = fl.tileSize || 0.6;
+      s += `<pattern id="tiles-${i}" patternUnits="userSpaceOnUse" x="${f(r.origin.x)}" y="${f(r.origin.z)}" width="${ts}" height="${ts}">
+        <rect width="${ts}" height="${ts}" fill="${pale(fl.color, 0.6)}"/>
+        <path d="M ${ts} 0 L 0 0 0 ${ts}" fill="none" stroke="${pale(fl.groutColor || fl.color, 0.45)}" stroke-width="0.01"/>
+      </pattern>`;
+    });
+    // one clip per room: view cones etc. stay inside the room they are in
+    s += p.rooms.map((r, i) => `<clipPath id="roomClip-${i}"><rect x="${f(r.origin.x)}" y="${f(r.origin.z)}" width="${f(r.width)}" height="${f(r.depth)}"/></clipPath>`).join('');
+    s += `
       <marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="0.13" markerHeight="0.13" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
         <path d="M0 0 L10 5 L0 10 z" fill="#222"/>
-      </marker>
-    </defs>`;
-    s += `<rect x="0" y="0" width="${W}" height="${D}" fill="url(#tiles)"/>`;
+      </marker></defs>`;
+    p.rooms.forEach((r, i) => {
+      s += `<rect x="${f(r.origin.x)}" y="${f(r.origin.z)}" width="${f(r.width)}" height="${f(r.depth)}" fill="url(#tiles-${i})"/>`;
+    });
 
     // walls (solid parts only; openings leave a gap)
-    Core.WALLS.forEach((name) => {
-      const w = Core.wall(r, name), o = w.at(w.length / 2);
-      let inner = '';
-      Core.wallPieces(r, name, p.openings)
-        .filter((pc) => pc.y0 === 0 && pc.y1 === r.height)
-        .forEach((pc) => {
-          const x0 = w.sign * (pc.a0 - w.length / 2), x1 = w.sign * (pc.a1 - w.length / 2);
-          inner += `<rect x="${f(Math.min(x0, x1))}" y="${f(-t)}" width="${f(Math.abs(x1 - x0))}" height="${f(t)}" fill="#2d2d2d"/>`;
-        });
-      s += `<g transform="translate(${f(o.x)} ${f(o.z)}) rotate(${w.rot})">${inner}</g>`;
+    p.rooms.forEach((r) => {
+      const t = r.wallThickness;
+      Core.WALLS.forEach((name) => {
+        const w = Core.wall(r, name), o = w.at(w.length / 2);
+        let inner = '';
+        Core.wallPieces(r, name, p.openings)
+          .filter((pc) => pc.y0 === 0 && pc.y1 === r.height)
+          .forEach((pc) => {
+            const x0 = w.sign * (pc.a0 - w.length / 2), x1 = w.sign * (pc.a1 - w.length / 2);
+            inner += `<rect x="${f(Math.min(x0, x1))}" y="${f(-t)}" width="${f(Math.abs(x1 - x0))}" height="${f(t)}" fill="#2d2d2d"/>`;
+          });
+        s += `<g transform="translate(${f(o.x)} ${f(o.z)}) rotate(${w.rot})">${inner}</g>`;
+      });
     });
 
     // openings (+ the parts attached to them)
     p.openings.forEach((op) => {
-      const fr = Core.openingFrame(r, op);
-      s += `<g data-id="${esc(op.id)}" class="item" transform="translate(${f(fr.x)} ${f(fr.z)}) rotate(${fr.rot})">${Catalog.get(op.type).plan(op, ctxFor(p, fr, op.id))}</g>`;
+      const fr = Core.openingFrame(op._room, op);
+      s += `<g data-id="${esc(op.id)}" class="item" transform="translate(${f(fr.x)} ${f(fr.z)}) rotate(${fr.rot})">${Catalog.get(op.type).plan(op, ctxFor(p, fr, op.id, op._room))}</g>`;
     });
 
     // free objects, lowest first so things on desks are drawn on top
@@ -118,24 +142,32 @@
       .sort((a, b) => a._elev - b._elev)
       .forEach((o) => {
         const e = Catalog.get(o.type);
-        let g = `<g data-id="${esc(o.id)}" class="item movable${o.mount === 'ceiling' ? ' ceiling' : ''}" transform="translate(${f(o.position.x)} ${f(o.position.z)}) rotate(${f(o.rotation)})">${e.plan(o, ctxFor(p, null, o.id))}</g>`;
-        if (e.planClip) g = `<g clip-path="url(#roomClip)">${g}</g>`;
+        const room = Core.roomAt(p, o.position.x, o.position.z) || p.room;
+        let g = `<g data-id="${esc(o.id)}" class="item movable${o.mount === 'ceiling' ? ' ceiling' : ''}" transform="translate(${f(o.position.x)} ${f(o.position.z)}) rotate(${f(o.rotation)})">${e.plan(o, ctxFor(p, null, o.id, room))}</g>`;
+        if (e.planClip) g = `<g clip-path="url(#roomClip-${p.rooms.indexOf(room)})">${g}</g>`;
         s += g;
       });
 
-    // dimensions
-    const dy = -0.55, dx = -0.55;
-    s += `<g class="dims">
-      <line x1="0" y1="${dy}" x2="${W}" y2="${dy}" stroke="#222" stroke-width="0.012" marker-start="url(#arr)" marker-end="url(#arr)"/>
-      <line x1="0" y1="${dy - 0.08}" x2="0" y2="${dy + 0.08}" stroke="#222" stroke-width="0.012"/>
-      <line x1="${W}" y1="${dy - 0.08}" x2="${W}" y2="${dy + 0.08}" stroke="#222" stroke-width="0.012"/>
-      <text x="${W / 2}" y="${dy - 0.09}" font-size="0.17" text-anchor="middle">${W.toFixed(2)} m</text>
-      <line x1="${dx}" y1="0" x2="${dx}" y2="${D}" stroke="#222" stroke-width="0.012" marker-start="url(#arr)" marker-end="url(#arr)"/>
-      <line x1="${dx - 0.08}" y1="0" x2="${dx + 0.08}" y2="0" stroke="#222" stroke-width="0.012"/>
-      <line x1="${dx - 0.08}" y1="${D}" x2="${dx + 0.08}" y2="${D}" stroke="#222" stroke-width="0.012"/>
-      <text transform="translate(${dx - 0.1} ${D / 2}) rotate(-90)" font-size="0.17" text-anchor="middle">${D.toFixed(2)} m</text>
-      <text x="${W + 0.18}" y="-0.3" font-size="0.12" text-anchor="middle" fill="#666">N ↑</text>
-    </g>`;
+    // room names + areas (only when there is more than one room)
+    if (p.rooms.length > 1) {
+      p.rooms.forEach((r) => {
+        const at = r.labelAt || { x: r.origin.x + r.width / 2, z: r.origin.z + r.depth - 0.4 };
+        s += `<g class="room-name" pointer-events="none"><text x="${f(at.x)}" y="${f(at.z)}">${esc(r.name)}</text>
+          <text x="${f(at.x)}" y="${f(at.z + 0.16)}" class="area">${(r.width * r.depth).toFixed(1)} m²</text></g>`;
+      });
+    }
+
+    // dimensions: each room's width above it; depth on the west side for the
+    // westernmost room(s), on the east side for the others
+    s += '<g class="dims">';
+    p.rooms.forEach((r) => {
+      const x0 = r.origin.x, z0 = r.origin.z, x1 = x0 + r.width, z1 = z0 + r.depth;
+      s += dimLine(x0, z0 - r.wallThickness - 0.4, x1, z0 - r.wallThickness - 0.4, r.width.toFixed(2) + ' m', false);
+      const west = x0 - r.wallThickness <= B.minX + 1e-6;
+      const dx = west ? x0 - r.wallThickness - 0.4 : x1 + r.wallThickness + 0.5;
+      s += dimLine(dx, z0, dx, z1, r.depth.toFixed(2) + ' m', true);
+    });
+    s += `<text x="${f(B.maxX + 0.45)}" y="${f(B.minZ - 0.45)}" font-size="0.12" text-anchor="middle" fill="#666">N ↑</text></g>`;
 
     // labels
     if (opts.labels) {
@@ -144,7 +176,7 @@
         s += `<text x="${f(o.position.x)}" y="${f(o.position.z + 0.04)}" class="lbl">${esc(o.id)}</text>`;
       });
       p.openings.forEach((op) => {
-        const fr = Core.openingFrame(r, op), into = Core.rotate(fr.rot, 0, 0.32);
+        const fr = Core.openingFrame(op._room, op), into = Core.rotate(fr.rot, 0, 0.32);
         const att = p.objects.filter((o) => o.attachedTo === op.id).map((o) => o.id);
         s += `<text x="${f(fr.x + into.x)}" y="${f(fr.z + into.z)}" class="lbl">${esc([op.id].concat(att).join(' + '))}</text>`;
       });

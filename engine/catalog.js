@@ -492,6 +492,167 @@
     },
   };
 
+  /* Electric roll-up garage door (an opening with state.openPercent 0–100). */
+  T.garage_door = {
+    label: 'Garage door',
+    plan(o, ctx) {
+      const t = ctx.room.wallThickness, w = o.width;
+      const open = (o.state && o.state.openPercent) || 0;
+      let s = rect(-w / 2, -t, w, t, `fill="rgba(0,0,0,0.001)"`); // click target
+      s += `<line x1="${f(-w / 2)}" y1="0.04" x2="${f(w / 2)}" y2="0.04" stroke="#444" stroke-width="0.03"${open > 0 ? ' stroke-dasharray="0.08 0.05" opacity="0.6"' : ''}/>`;
+      s += rect(-w / 2 - 0.08, 0, w + 0.16, 0.26, `fill="none" stroke="#777" stroke-width="0.008" stroke-dasharray="0.05 0.03"`);
+      return s;
+    },
+    model(o, M, ctx) {
+      const THREE = M.THREE;
+      const g = M.group();
+      const t = ctx.room.wallThickness, w = o.width, h = o.height;
+      const open = Math.max(0, Math.min(100, (o.state && o.state.openPercent) || 0)) / 100;
+      const frameM = M.mat('#8d8a84', { metalness: 0.4, roughness: 0.4 });
+      M.box(g, 0.02, h, t, frameM, -w / 2 + 0.01, h / 2, -t / 2);
+      M.box(g, 0.02, h, t, frameM, w / 2 - 0.01, h / 2, -t / 2);
+      M.box(g, w, 0.02, t, frameM, 0, h - 0.01, -t / 2);
+      const bd = 0.26, bh = 0.3, col = o.color || '#dcd9d3';
+      M.box(g, w + 0.16, bh, bd, M.mat(col, { roughness: 0.5 }), 0, h + 0.03 + bh / 2, bd / 2);
+      const ch = Math.max(0.05, h * (1 - open));
+      const tex = M.texture(16, 64, (c, W, Hh) => {
+        c.fillStyle = col; c.fillRect(0, 0, W, Hh);
+        c.fillStyle = 'rgba(0,0,0,0.18)'; c.fillRect(0, 0, W, 5);
+        c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(0, 6, W, 3);
+      });
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1, (ch + 0.03) / 0.1);
+      M.box(g, w + 0.06, ch + 0.03, 0.02, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, metalness: 0.25 }), 0, h + 0.03 - (ch + 0.03) / 2, 0.05);
+      M.box(g, w + 0.06, 0.04, 0.035, frameM, 0, h - ch + 0.02, 0.05);
+      [-1, 1].forEach((s) => M.box(g, 0.04, h + 0.03, 0.05, frameM, s * (w / 2 + 0.05), (h + 0.03) / 2, 0.05));
+      return g;
+    },
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Four-door saloon car, modelled on a red Lancer-style sedan.
+     Default size: w 1.76, d 4.57 (length), h 1.49. Front = local +z. */
+  T.car = {
+    label: 'Car',
+    plan(o) {
+      const { w, d } = o.size, c = o.color || '#b3121f', gl = '#2a3138';
+      return rect(-w / 2, -d / 2, w, d, `rx="${f(w * 0.26)}" fill="${c}" stroke="#5a0a10" stroke-width="0.012"`) +
+        `<path d="M ${f(-w * 0.42)} ${f(d * 0.12)} L ${f(w * 0.42)} ${f(d * 0.12)} L ${f(w * 0.36)} ${f(d * 0.24)} L ${f(-w * 0.36)} ${f(d * 0.24)} Z" fill="${gl}"/>` +
+        rect(-w * 0.41, -d * 0.19, w * 0.82, d * 0.31, `rx="0.05" fill="${c}" stroke="rgba(0,0,0,.25)" stroke-width="0.008"`) +
+        `<path d="M ${f(-w * 0.41)} ${f(-d * 0.19)} L ${f(w * 0.41)} ${f(-d * 0.19)} L ${f(w * 0.34)} ${f(-d * 0.32)} L ${f(-w * 0.34)} ${f(-d * 0.32)} Z" fill="${gl}"/>` +
+        rect(-w / 2 - 0.09, d * 0.19, 0.1, 0.07, `rx="0.02" fill="${c}"`) + rect(w / 2 - 0.01, d * 0.19, 0.1, 0.07, `rx="0.02" fill="${c}"`) +
+        rect(-w * 0.44, d / 2 - 0.12, w * 0.24, 0.07, `rx="0.02" fill="#e9eef2"`) + rect(w * 0.2, d / 2 - 0.12, w * 0.24, 0.07, `rx="0.02" fill="#e9eef2"`) +
+        rect(-w * 0.44, -d / 2 + 0.04, w * 0.22, 0.06, `rx="0.02" fill="#7d0a0a"`) + rect(w * 0.22, -d / 2 + 0.04, w * 0.22, 0.06, `rx="0.02" fill="#7d0a0a"`);
+    },
+    model(o, M) {
+      const THREE = M.THREE;
+      const { w, d, h } = o.size;
+      const su = d / 4.57, sy = h / 1.49;
+      const g = M.group();
+      const paint = new THREE.MeshPhysicalMaterial({ color: o.color || '#b3121f', metalness: 0.35, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06 });
+      const black = M.mat('#141414', { roughness: 0.5 });
+      const chrome = M.mat('#d9d9d9', { metalness: 0.9, roughness: 0.15 });
+      const glass = new THREE.MeshPhysicalMaterial({ color: '#1b2329', metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.62 });
+      const beige = M.mat(o.interiorColor || '#d8c9a8', { roughness: 0.85 });
+
+      // extrude a side profile (u = along the car, y = up) across a width
+      function side(path, width, bevel, mat) {
+        const s = new THREE.Shape();
+        path(s);
+        const depth = width - 2 * bevel;
+        const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.8, bevelSegments: 4, curveSegments: 18 });
+        geo.rotateY(-Math.PI / 2);
+        geo.translate(depth / 2, 0, 0);
+        return M.add(g, geo, mat);
+      }
+      const P = (s, fn, u, y) => s[fn](u * su, y * sy);
+      const arch = (s, cu) => s.absarc(cu * su, 0.325 * sy, 0.4 * sy, 0, Math.PI, false);
+
+      // lower body: bumpers, high trunk, long hood with a forward-leaning "shark" nose
+      side((s) => {
+        P(s, 'moveTo', -2.1, 0.24); P(s, 'lineTo', -2.27, 0.3); P(s, 'lineTo', -2.3, 0.55); P(s, 'lineTo', -2.27, 0.82);
+        P(s, 'lineTo', -2.22, 0.99); P(s, 'lineTo', -1.45, 1.03); P(s, 'lineTo', 0.85, 1.0); P(s, 'lineTo', 1.1, 0.98);
+        P(s, 'lineTo', 2.05, 0.84); P(s, 'lineTo', 2.3, 0.76); P(s, 'lineTo', 2.27, 0.5); P(s, 'lineTo', 2.18, 0.26);
+        P(s, 'lineTo', 1.78, 0.22); arch(s, 1.35); P(s, 'lineTo', 0.92, 0.2); P(s, 'lineTo', -0.86, 0.2); arch(s, -1.285);
+        P(s, 'lineTo', -2.1, 0.24);
+      }, w, 0.07, paint);
+      // glasshouse (tinted glass) and roof
+      const gw = w * 0.86;
+      side((s) => {
+        P(s, 'moveTo', -1.5, 0.98); P(s, 'lineTo', -0.85, 1.4); P(s, 'lineTo', 0.25, 1.46); P(s, 'lineTo', 0.55, 1.43); P(s, 'lineTo', 1.12, 0.97);
+      }, gw, 0.04, glass);
+      side((s) => {
+        P(s, 'moveTo', -0.9, 1.37); P(s, 'lineTo', -0.88, 1.415); P(s, 'lineTo', 0.25, 1.478); P(s, 'lineTo', 0.6, 1.447);
+        P(s, 'lineTo', 0.62, 1.405); P(s, 'lineTo', 0.25, 1.432); P(s, 'lineTo', -0.86, 1.37);
+      }, gw + 0.05, 0.02, paint);
+      // pillars
+      function strut(u1, y1, u2, y2, mat, x) {
+        const du = (u2 - u1) * su, dy = (y2 - y1) * sy, L = Math.hypot(du, dy);
+        const m = M.box(g, 0.035, 0.06, L, mat, x, ((y1 + y2) / 2) * sy, ((u1 + u2) / 2) * su);
+        m.rotation.x = -Math.atan2(dy, du);
+      }
+      [1, -1].forEach((sd) => {
+        const x = sd * (gw / 2 + 0.01);
+        strut(1.12, 0.98, 0.56, 1.43, paint, x);
+        strut(-1.5, 0.99, -0.86, 1.4, paint, x);
+        M.box(g, 0.03, 0.47 * sy, 0.07, black, x, 1.22 * sy, 0.05 * su);
+      });
+
+      // wheels: black tyres and black 5-spoke rims
+      const tyreM = M.mat('#161616', { roughness: 0.9 });
+      const rimM = M.mat('#1f1f1f', { metalness: 0.6, roughness: 0.35 });
+      [1.35, -1.285].forEach((u) => [1, -1].forEach((sd) => {
+        const wg = M.group();
+        wg.position.set(sd * (w / 2 - 0.13), 0.325 * sy, u * su);
+        M.cyl(wg, 0.325 * sy, 0.325 * sy, 0.205, tyreM, 0, 0, 0, 32).rotation.z = Math.PI / 2;
+        M.cyl(wg, 0.215 * sy, 0.215 * sy, 0.21, rimM, 0, 0, 0, 32).rotation.z = Math.PI / 2;
+        for (let i = 0; i < 5; i++) {
+          const p = M.group();
+          p.rotation.x = (i * 2 * Math.PI) / 5;
+          M.box(p, 0.02, 0.2 * sy, 0.05, rimM, sd * 0.11, 0.1 * sy, 0);
+          wg.add(p);
+        }
+        M.cyl(wg, 0.04, 0.04, 0.23, M.mat('#3a3a3a', { metalness: 0.7, roughness: 0.3 }), 0, 0, 0, 16).rotation.z = Math.PI / 2;
+        g.add(wg);
+      }));
+
+      // front: grilles, swept headlights, plate with a blank number area
+      M.box(g, 0.95, 0.17, 0.06, black, 0, 0.635 * sy, 2.315 * su);
+      M.box(g, 1.15, 0.15, 0.06, black, 0, 0.36 * sy, 2.23 * su);
+      const lamp = M.mat('#e9eef2', { metalness: 0.6, roughness: 0.1, emissive: '#ffffff', emissiveIntensity: 0.15 });
+      const tail = M.mat('#9e0b0b', { emissive: '#5a0000', emissiveIntensity: 0.4, roughness: 0.2 });
+      [1, -1].forEach((sd) => {
+        // swept headlight clusters at the outer front corners
+        M.box(g, 0.42, 0.1, 0.2, lamp, sd * 0.56, 0.72 * sy, 2.29 * su);
+        M.box(g, 0.16, 0.05, 0.02, M.mat('#ffffff', { emissive: '#ffffff', emissiveIntensity: 0.6 }), sd * 0.66, 0.72 * sy, 2.395 * su);
+        M.box(g, 0.45, 0.12, 0.08, tail, sd * 0.55, 0.88 * sy, -2.27 * su);
+        M.box(g, 0.14, 0.09, 0.12, paint, sd * (w / 2 + 0.05), 1.03 * sy, 0.92 * su);
+        M.box(g, 0.08, 0.03, 0.05, black, sd * w / 2, 1.0 * sy, 0.95 * su);
+        [1.0, 0.03, -1.0].forEach((u) => M.box(g, 0.004, 0.62 * sy, 0.006, black, sd * (w / 2 + 0.001), 0.66 * sy, u * su));
+        [0.62, -0.42].forEach((u) => M.box(g, 0.012, 0.025, 0.12, chrome, sd * (w / 2 + 0.008), 0.9 * sy, u * su));
+      });
+      const plate = (z) => {
+        M.box(g, 0.52, 0.12, 0.02, M.mat('#f4f4f2'), 0, (z > 0 ? 0.46 : 0.66) * sy, z);
+        M.box(g, 0.52, 0.03, 0.021, M.mat('#2f6fd6'), 0, (z > 0 ? 0.505 : 0.705) * sy, z);
+      };
+      plate(2.305 * su);
+      plate(-2.345 * su);
+
+      // interior seen through the glass: beige seats, dark dashboard, steering wheel (left-hand drive)
+      [1, -1].forEach((sd) => {
+        M.box(g, 0.48, 0.62 * sy, 0.1, beige, sd * 0.38, 1.0 * sy, -0.05 * su);
+        M.box(g, 0.26, 0.14, 0.09, beige, sd * 0.38, 1.33 * sy, -0.06 * su);
+      });
+      M.box(g, 1.25, 0.55 * sy, 0.1, beige, 0, 0.98 * sy, -0.98 * su);
+      M.box(g, w * 0.78, 0.12, 0.35, M.mat('#232323'), 0, 1.0 * sy, 0.85 * su);
+      const wheelR = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.018, 8, 24), M.mat('#1a1a1a'));
+      wheelR.position.set(0.38, 1.05 * sy, 0.6 * su);
+      wheelR.rotation.x = -0.45;
+      g.add(wheelR);
+      return g;
+    },
+  };
+
   /* ================================================================
      ATTACHED PARTS — drawn inside their host opening (attachedTo).
      ================================================================ */

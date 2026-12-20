@@ -1,6 +1,8 @@
 # Smart Room Simulator
 
 The project is split into levels. Level 1 is the 5.00 m × 4.00 m Smart Office.
+Level 2 adds a 3.50 m × 6.00 m garage on the office's east side, with a red saloon car,
+an electric garage door and a ceiling light. Pick a level from the dropdown at the top.
 
 ## Open it
 
@@ -25,4 +27,4 @@ internet. The 2D plan works offline.
 
 ## Next levels
 
-Ask the AI to "make Level 2" and say what changes. It follows `AI_GUIDE.md`.
+Ask the AI to "make Level 3" and say what changes. It follows `AI_GUIDE.md`.

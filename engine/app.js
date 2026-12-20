@@ -17,6 +17,7 @@
     lock: [{ key: 'locked', type: 'toggle', label: 'Locked' }],
     camera: [{ key: 'on', type: 'toggle', label: 'On' }],
     door: [{ key: 'openAngle', type: 'range', min: 0, max: 90, step: 5, unit: '°', label: 'Open' }],
+    garage_door: [{ key: 'openPercent', type: 'range', min: 0, max: 100, step: 5, unit: '%', label: 'Open' }],
   };
 
   let has3D = false, levels = [], working = null, original = null, prep = null, selectedId = null;
@@ -233,6 +234,20 @@
     $('features').innerHTML = (m.features || []).map((f) => `<li>${esc(f)}</li>`).join('') || '<li class="muted">None listed</li>';
     refresh(true);
     renderDevices();
+    renderRoomCameras();
+  }
+
+  // one "<room> view" camera button for every room after the first
+  function renderRoomCameras() {
+    document.querySelectorAll('.cam-btns [data-room-cam]').forEach((b) => b.remove());
+    const before = document.querySelector('.cam-btns .chk');
+    prep.rooms.slice(1).forEach((r) => {
+      const b = document.createElement('button');
+      b.dataset.roomCam = r.id;
+      b.textContent = r.name + ' view';
+      b.onclick = () => has3D && View3D.setCamera('room:' + r.id);
+      before.parentElement.insertBefore(b, before);
+    });
   }
 
   function refresh(resetCamera) {
@@ -268,7 +283,7 @@
   function deviceList() {
     const list = [];
     working.objects.forEach((o) => { if (o.device && KINDS[o.device.kind]) list.push({ id: o.id, name: o.name || o.id, kind: o.device.kind }); });
-    (working.openings || []).forEach((o) => { if (o.type === 'door') list.push({ id: o.id, name: o.name || o.id, kind: 'door' }); });
+    (working.openings || []).forEach((o) => { if (KINDS[o.type]) list.push({ id: o.id, name: o.name || o.id, kind: o.type }); });
     return list;
   }
 
@@ -290,6 +305,7 @@
       case 'shutter': return (s.closedPercent || 0) < 100;
       case 'lock': return !s.locked;
       case 'door': return (s.openAngle || 0) > 0;
+      case 'garage_door': return (s.openPercent || 0) > 0;
       default: return s.on !== false;
     }
   }
@@ -299,6 +315,7 @@
       case 'shutter': return (s.closedPercent || 0) === 0 ? 'Open' : (s.closedPercent >= 100 ? 'Closed' : s.closedPercent + '% closed');
       case 'lock': return s.locked ? 'Locked' : 'Unlocked';
       case 'door': return (s.openAngle || 0) > 0 ? 'Open ' + s.openAngle + '°' : 'Closed';
+      case 'garage_door': return (s.openPercent || 0) === 0 ? 'Closed' : (s.openPercent >= 100 ? 'Open' : s.openPercent + '% open');
       case 'ac': return s.on ? 'Cooling to ' + s.setTemp + '°C' : 'Off';
       case 'camera': return s.on !== false ? 'Recording' : 'Off';
       case 'light': return s.on !== false ? 'On · ' + (s.brightness != null ? s.brightness : 100) + '%' : 'Off';
@@ -361,8 +378,8 @@
     const extra = p._elev != null && !p.attachedTo ? ` · ${p._elev > 0 ? 'bottom at ' + p._elev.toFixed(2) + ' m' : 'on the floor'}` : '';
     let edit = '';
     if (movable(selectedId)) {
-      const fp = Core.footprint(p), r = prep.room;
-      const xs = fp.map((q) => q.x), zs = fp.map((q) => q.z);
+      const fp = Core.footprint(p), r = Core.roomAt(prep, p.position.x, p.position.z) || prep.room;
+      const xs = fp.map((q) => q.x - r.origin.x), zs = fp.map((q) => q.z - r.origin.z);
       const gap = (v) => (v < -0.005 ? `<b class="bad">${v.toFixed(2)}</b>` : v.toFixed(2));
       const st = p.on ? `<p class="muted small">Stands on <b>${esc(p.on)}</b>, so it moves with it.</p>` : '';
       edit = `<div class="edit">
@@ -377,7 +394,7 @@
           <button data-rot="15">↻ 15°</button>
           <button data-rot="90" title="Rotate 90° clockwise">↻ 90°</button>
         </div>
-        <div class="gaps small">Clearance to walls (m):
+        <div class="gaps small">Clearance to ${prep.rooms.length > 1 ? esc(r.name) + ' ' : ''}walls (m):
           <span>West ${gap(Math.min(...xs))}</span><span>North ${gap(Math.min(...zs))}</span>
           <span>East ${gap(r.width - Math.max(...xs))}</span><span>South ${gap(r.depth - Math.max(...zs))}</span></div>
         ${st}
