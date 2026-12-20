@@ -35,7 +35,7 @@ header {
 
 main {
   flex: 1; min-height: 0; display: grid; gap: 12px; padding: 0 16px 16px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 300px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 300px;
 }
 main[data-view="2d"] { grid-template-columns: minmax(0, 1fr) 300px; }
 main[data-view="2d"] #panel3d { display: none; }
@@ -50,9 +50,27 @@ main[data-view="3d"] #panel2d { display: none; }
   position: absolute; left: 12px; bottom: 12px; z-index: 2; background: var(--pill); color: #fff;
   border-radius: 8px; padding: 5px 12px; font-size: 13px; font-weight: 600; pointer-events: none;
 }
-#plan { flex: 1; min-height: 0; padding: 8px; }
+#plan { flex: 1; min-height: 0; padding: 40px 8px 44px; }
 #plan svg { width: 100%; height: 100%; display: block; font-family: "Segoe UI", sans-serif; }
 #plan .item { cursor: pointer; }
+#plan .item.movable { cursor: grab; }
+#plan.dragging, #plan.dragging .item { cursor: grabbing; }
+#plan svg { touch-action: none; user-select: none; }
+#panel2d .hint { color: var(--ink); background: rgba(255,255,255,0.9); border: 1px solid var(--line); top: 10px; bottom: auto; left: 12px; right: auto; }
+#saveState { padding: 0 16px 6px; font-size: 12px; color: var(--muted); min-height: 0; }
+#saveState:empty { display: none; }
+button:disabled { opacity: 0.45; cursor: default; }
+
+.edit { margin-top: 10px; }
+.fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.fields label { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+.fields input { font: inherit; font-size: 14px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 7px; width: 100%; }
+.rot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.rot button { padding: 6px 4px; }
+.gaps { margin-top: 8px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.gaps .bad { color: var(--warn); }
+details { margin-top: 10px; }
+summary { cursor: pointer; }
 #plan .item.ceiling { opacity: 0.9; }
 #plan .sel-outline { fill: rgba(47,124,246,0.06); stroke: var(--accent); stroke-width: 0.022; stroke-dasharray: 0.06 0.04; }
 #plan .lbl {
@@ -112,6 +130,9 @@ pre {
   max-height: 240px; overflow: auto; margin: 8px 0;
 }
 
+@media (max-width: 700px) {
+  .hint { display: none; }
+}
 @media (max-width: 1100px) {
   main, main[data-view] { grid-template-columns: 1fr; grid-auto-rows: minmax(380px, auto); overflow-y: auto; }
   aside { max-height: none; }

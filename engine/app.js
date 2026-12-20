@@ -1,6 +1,7 @@
 /* =====================================================================
-   engine/app.js — page wiring: level picker, device controls, selection.
-   Device state lives in memory; "Reset" reloads it from the level file.
+   engine/app.js — page wiring: level picker, device controls, selection,
+   moving/rotating furniture, undo. Edits are kept in this browser
+   (localStorage); "Reset to original" reloads the level file.
    ===================================================================== */
 (function () {
   'use strict';
@@ -19,6 +20,128 @@
   };
 
   let has3D = false, levels = [], working = null, original = null, prep = null, selectedId = null;
+  let undoStack = [], dragState = null, pendingSnap = false;
+  const SNAP = 0.05, FINE = 0.01; // metres: normal grid / with Shift held
+
+  /* ---------------- saving in this browser + undo ---------------- */
+  const storeKey = (id) => 'smart-room:' + id;
+  const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return h; };
+  function save() {
+    try {
+      localStorage.setItem(storeKey(working.id), JSON.stringify({ from: hash(JSON.stringify(original)), level: working }));
+      setSaveState('Changes saved in this browser');
+    } catch (e) {
+      setSaveState('Changes are not saved (this browser blocks storage)');
+    }
+  }
+  function loadSaved(id) {
+    try {
+      const s = JSON.parse(localStorage.getItem(storeKey(id)) || 'null');
+      return s && s.level ? s : null;
+    } catch (e) {
+      return null;
+    }
+  }
+  function setSaveState(t) { $('saveState').textContent = t; }
+  function snapshot() {
+    undoStack.push(JSON.stringify(working));
+    if (undoStack.length > 60) undoStack.shift();
+    $('undoBtn').disabled = false;
+  }
+  function undo() {
+    if (!undoStack.length) return;
+    working = JSON.parse(undoStack.pop());
+    $('undoBtn').disabled = !undoStack.length;
+    save();
+    refresh(false);
+    renderDevices();
+  }
+
+  /* ---------------- moving furniture ---------------- */
+  const objById = (id) => working.objects.find((o) => o.id === id);
+  const movable = (id) => { const o = objById(id); return !!(o && !o.attachedTo); };
+  const round = (v, step) => +(Math.round(v / step) * step).toFixed(3);
+  const normDeg = (r) => { r = ((r % 360) + 360) % 360; return r > 180 ? r - 360 : r; };
+  // things standing on an object (monitor on desk, plant on cabinet…) move with it
+  function ridersOf(id) {
+    const out = [];
+    const walk = (pid) => working.objects.forEach((o) => { if (o.on === pid && !out.includes(o)) { out.push(o); walk(o.id); } });
+    walk(id);
+    return out;
+  }
+  function moveBy(id, dx, dz) {
+    [objById(id)].concat(ridersOf(id)).forEach((o) => {
+      o.position = { x: +(o.position.x + dx).toFixed(3), z: +(o.position.z + dz).toFixed(3) };
+    });
+  }
+  function rotateBy(id, deg) {
+    const host = objById(id);
+    host.rotation = normDeg((host.rotation || 0) + deg);
+    ridersOf(id).forEach((o) => {
+      const r = Core.rotate(deg, o.position.x - host.position.x, o.position.z - host.position.z);
+      o.position = { x: +(host.position.x + r.x).toFixed(3), z: +(host.position.z + r.z).toFixed(3) };
+      o.rotation = normDeg((o.rotation || 0) + deg);
+    });
+  }
+  function commitEdit(fn) {
+    snapshot();
+    fn();
+    save();
+    refresh(false);
+  }
+
+  const dragHandlers = {
+    canDrag: movable,
+    start(id) {
+      snapshot();
+      const items = [objById(id)].concat(ridersOf(id));
+      dragState = { items: items.map((o) => ({ o, x: o.position.x, z: o.position.z })) };
+      select(id);
+    },
+    move(id, dx, dz, fine) {
+      const s = dragState, base = s.items[0], step = fine ? FINE : SNAP;
+      const rdx = round(base.x + dx, step) - base.x, rdz = round(base.z + dz, step) - base.z;
+      s.items.forEach((r) => (r.o.position = { x: +(r.x + rdx).toFixed(3), z: +(r.z + rdz).toFixed(3) }));
+      prep = Core.prepare(working, Catalog);
+      draw2D();
+      if (has3D) s.items.forEach((r) => View3D.place(r.o.id, prep.byId[r.o.id]));
+      renderSelected();
+      renderChecks();
+    },
+    end() {
+      dragState = null;
+      save();
+      refresh(false);
+    },
+  };
+
+  function onKey(e) {
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+    if (e.key === 'Escape') { select(null); return; }
+    if (!selectedId || !movable(selectedId)) return;
+    const step = e.shiftKey ? FINE : SNAP;
+    const arrows = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (arrows[e.key]) {
+      e.preventDefault();
+      commitEdit(() => moveBy(selectedId, arrows[e.key][0], arrows[e.key][1]));
+    } else if (e.key.toLowerCase() === 'r') {
+      commitEdit(() => rotateBy(selectedId, e.shiftKey ? -90 : 90));
+    }
+  }
+
+  function onEditPanel(e) {
+    const id = selectedId;
+    if (!id || !movable(id)) return;
+    const b = e.target.closest('[data-rot]');
+    if (e.type === 'click' && b) return commitEdit(() => rotateBy(id, Number(b.dataset.rot)));
+    if (e.type !== 'change') return;
+    const o = objById(id), v = Number(e.target.value);
+    if (!isFinite(v)) return;
+    if (e.target.id === 'edX') commitEdit(() => moveBy(id, v - o.position.x, 0));
+    if (e.target.id === 'edZ') commitEdit(() => moveBy(id, 0, v - o.position.z));
+    if (e.target.id === 'edR') commitEdit(() => rotateBy(id, v - (o.rotation || 0)));
+  }
 
   App.boot = function (libs) {
     // "?v=" makes the browser always read the latest level file after an edit
@@ -40,7 +163,7 @@
       document.body.innerHTML = '<p style="padding:2rem">No levels found. Check levels/manifest.js.</p>';
       return;
     }
-    Plan2D.init($('plan'), select);
+    Plan2D.init($('plan'), select, dragHandlers);
     if (libs.THREE && libs.OrbitControls) {
       View3D.init($('view3d'), libs, select);
       has3D = true;
@@ -64,8 +187,19 @@
     document.querySelectorAll('[data-cam]').forEach((b) => (b.onclick = () => has3D && View3D.setCamera(b.dataset.cam)));
     $('cutChk').onchange = (e) => has3D && View3D.setAutoCut(e.target.checked);
     $('labelsChk').onchange = () => draw2D();
-    $('resetBtn').onclick = () => loadLevel(working.id);
+    $('resetBtn').onclick = () => {
+      snapshot();
+      try { localStorage.removeItem(storeKey(working.id)); } catch (e) { /* storage blocked */ }
+      const keep = undoStack;
+      loadLevel(working.id);
+      undoStack = keep; // Reset itself can be undone
+      $('undoBtn').disabled = !undoStack.length;
+    };
+    $('undoBtn').onclick = undo;
     $('copyBtn').onclick = copyData;
+    document.addEventListener('keydown', onKey);
+    $('selected').addEventListener('click', onEditPanel);
+    $('selected').addEventListener('change', onEditPanel);
 
     const devs = $('devices');
     devs.addEventListener('input', onControl);
@@ -83,8 +217,15 @@
 
   function loadLevel(id) {
     original = levels.find((l) => l.id === id);
-    working = JSON.parse(JSON.stringify(original));
+    const saved = loadSaved(id);
+    working = JSON.parse(JSON.stringify(saved ? saved.level : original));
     selectedId = null;
+    undoStack = [];
+    $('undoBtn').disabled = true;
+    if (!saved) setSaveState('');
+    else if (saved.from !== hash(JSON.stringify(original)))
+      setSaveState('Showing your edited layout. The level file has changed since: press Reset to load the new file.');
+    else setSaveState('Showing your edited layout (saved in this browser)');
     const m = working.meta || {};
     $('levelPill').textContent = 'Level ' + (m.level || '?');
     $('title').textContent = m.title || working.id;
@@ -188,6 +329,8 @@
     if (!card || !input.dataset.key) return;
     const id = card.dataset.id, key = input.dataset.key;
     const st = stateOf(id);
+    if (!pendingSnap) { snapshot(); pendingSnap = true; } // one undo step per slider drag / toggle
+    if (e.type === 'change') pendingSnap = false;
     if (input.type === 'checkbox') {
       if (e.type !== 'change') return;
       st[key] = input.checked;
@@ -197,6 +340,7 @@
       input.parentElement.querySelector('output').textContent = input.value + c.unit;
     }
     refresh(false);
+    save();
     if (e.type === 'change') renderDevices();
     else {
       const dev = deviceList().find((d) => d.id === id);
@@ -209,16 +353,40 @@
   function renderSelected() {
     const box = $('selected');
     if (!selectedId) {
-      box.innerHTML = '<p class="muted">Click anything in the 2D plan or the 3D view to see its id and data.</p>';
+      box.innerHTML = '<p class="muted">Click a piece of furniture to select it. Drag it in the 2D plan to move it.</p>';
       return;
     }
     const raw = rawById(selectedId), p = prep.byId[selectedId];
     const typeLabel = (Catalog.get(p.type).label) || p.type;
-    const extra = p._elev != null && !p.attachedTo ? ` · bottom at ${p._elev.toFixed(2)} m` : '';
+    const extra = p._elev != null && !p.attachedTo ? ` · ${p._elev > 0 ? 'bottom at ' + p._elev.toFixed(2) + ' m' : 'on the floor'}` : '';
+    let edit = '';
+    if (movable(selectedId)) {
+      const fp = Core.footprint(p), r = prep.room;
+      const xs = fp.map((q) => q.x), zs = fp.map((q) => q.z);
+      const gap = (v) => (v < -0.005 ? `<b class="bad">${v.toFixed(2)}</b>` : v.toFixed(2));
+      const st = p.on ? `<p class="muted small">Stands on <b>${esc(p.on)}</b>, so it moves with it.</p>` : '';
+      edit = `<div class="edit">
+        <div class="fields">
+          <label>X (m)<input id="edX" type="number" step="0.05" value="${raw.position.x}"></label>
+          <label>Z (m)<input id="edZ" type="number" step="0.05" value="${raw.position.z}"></label>
+          <label>Rotation (°)<input id="edR" type="number" step="15" value="${raw.rotation || 0}"></label>
+        </div>
+        <div class="rot">
+          <button data-rot="-90" title="Rotate 90° anticlockwise">↺ 90°</button>
+          <button data-rot="-15">↺ 15°</button>
+          <button data-rot="15">↻ 15°</button>
+          <button data-rot="90" title="Rotate 90° clockwise">↻ 90°</button>
+        </div>
+        <div class="gaps small">Clearance to walls (m):
+          <span>West ${gap(Math.min(...xs))}</span><span>North ${gap(Math.min(...zs))}</span>
+          <span>East ${gap(r.width - Math.max(...xs))}</span><span>South ${gap(r.depth - Math.max(...zs))}</span></div>
+        ${st}
+      </div>`;
+    }
     box.innerHTML = `<div class="sel-head"><b>${esc(raw.name || raw.id)}</b><code>${esc(raw.id)}</code></div>
       <div class="muted small">${esc(typeLabel)}${extra}</div>
-      <pre>${esc(JSON.stringify(raw, null, 2))}</pre>
-      <p class="muted small">Tip: ask the AI e.g. “move <b>${esc(raw.id)}</b> 0.3 m east”.</p>`;
+      ${edit}
+      <details><summary class="small muted">Data (for the AI)</summary><pre>${esc(JSON.stringify(raw, null, 2))}</pre></details>`;
   }
 
   function renderChecks() {

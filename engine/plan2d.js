@@ -5,17 +5,60 @@
 (function () {
   'use strict';
   const Plan2D = {};
-  let el = null, onSelect = null;
+  let el = null, onSelect = null, dragCbs = null, drag = null, justDragged = false;
   const f = (v) => +(+v).toFixed(4);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-  Plan2D.init = function (container, selectCb) {
+  /** Mouse position in plan metres. */
+  function planPoint(e) {
+    const svg = el.querySelector('svg');
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX;
+    pt.y = e.clientY;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+
+  /**
+   * dragHandlers: { canDrag(id), start(id), move(id, dx, dz, fine), end(id) }
+   * dx/dz = total mouse movement in metres since the press.
+   */
+  Plan2D.init = function (container, selectCb, dragHandlers) {
     el = container;
     onSelect = selectCb;
+    dragCbs = dragHandlers || null;
     el.addEventListener('click', (e) => {
+      if (justDragged) { justDragged = false; return; }
       const g = e.target.closest('[data-id]');
       onSelect(g ? g.getAttribute('data-id') : null);
     });
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !dragCbs) return;
+      const g = e.target.closest('[data-id]');
+      if (!g || !dragCbs.canDrag(g.getAttribute('data-id'))) return;
+      const p = planPoint(e);
+      drag = { id: g.getAttribute('data-id'), x0: p.x, z0: p.y, started: false };
+      el.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const p = planPoint(e), dx = p.x - drag.x0, dz = p.y - drag.z0;
+      if (!drag.started) {
+        if (Math.hypot(dx, dz) < 0.03) return;
+        if (dragCbs.start(drag.id) === false) { drag = null; return; }
+        drag.started = true;
+        el.classList.add('dragging');
+      }
+      dragCbs.move(drag.id, dx, dz, e.shiftKey);
+    });
+    const end = () => {
+      if (!drag) return;
+      if (drag.started) { justDragged = true; dragCbs.end(drag.id); }
+      el.classList.remove('dragging');
+      drag = null;
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
   };
 
   function ctxFor(p, frame, hostId) {
@@ -75,7 +118,7 @@
       .sort((a, b) => a._elev - b._elev)
       .forEach((o) => {
         const e = Catalog.get(o.type);
-        let g = `<g data-id="${esc(o.id)}" class="item${o.mount === 'ceiling' ? ' ceiling' : ''}" transform="translate(${f(o.position.x)} ${f(o.position.z)}) rotate(${f(o.rotation)})">${e.plan(o, ctxFor(p, null, o.id))}</g>`;
+        let g = `<g data-id="${esc(o.id)}" class="item movable${o.mount === 'ceiling' ? ' ceiling' : ''}" transform="translate(${f(o.position.x)} ${f(o.position.z)}) rotate(${f(o.rotation)})">${e.plan(o, ctxFor(p, null, o.id))}</g>`;
         if (e.planClip) g = `<g clip-path="url(#roomClip)">${g}</g>`;
         s += g;
       });

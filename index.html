@@ -39,15 +39,18 @@
         <button data-view="3d">3D</button>
       </div>
       <label class="chk"><input type="checkbox" id="labelsChk"> Show ids</label>
+      <button id="undoBtn" disabled title="Undo (Ctrl+Z)">Undo</button>
       <button id="copyBtn">Copy level data</button>
-      <button id="resetBtn">Reset</button>
+      <button id="resetBtn" title="Go back to the layout in the level file">Reset to original</button>
     </div>
   </header>
+  <div id="saveState" aria-live="polite"></div>
 
   <main id="main" data-view="split">
     <section class="panel" id="panel2d">
       <div class="panel-title">2D Floor Plan</div>
       <div id="plan"></div>
+      <div class="hint">Drag furniture to move · Shift = 1 cm steps · arrows nudge · R rotates · Ctrl+Z undo</div>
     </section>
 
     <section class="panel" id="panel3d">

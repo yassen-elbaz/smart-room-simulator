@@ -272,6 +272,15 @@
     controls.update();
   };
 
+  /** Move an already-built object without rebuilding the scene (used while dragging). */
+  View3D.place = function (id, o) {
+    if (!root || !o) return;
+    const g = root.children.find((c) => c.userData.pickId === id);
+    if (!g) return;
+    g.position.set(o.position.x, o._elev, o.position.z);
+    g.rotation.y = -rad(o.rotation || 0);
+  };
+
   View3D.setAutoCut = function (v) {
     autoCut = !!v;
   };

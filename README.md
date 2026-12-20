@@ -14,6 +14,10 @@ internet. The 2D plan works offline.
 - **3D**: drag to orbit, right-drag to pan, scroll to zoom. The camera buttons jump to set views.
   "Cut away walls" hides the walls between you and the room.
 - **Devices**: switch the light, AC and camera on or off, move the shutter, lock or unlock the door and open it.
+- **Move furniture**: drag it in the 2D plan. It snaps to a 5 cm grid; hold Shift for 1 cm steps.
+  The selected panel lets you type exact X / Z / rotation, rotate in 15° or 90° steps, and shows the
+  clearance to each wall. Keyboard: arrows nudge, R rotates, Ctrl+Z undoes, Esc deselects.
+  Your layout is saved in your browser; **Reset to original** goes back to the level file.
 - **Click any object** in either view to see its id and data. Use that id when you ask the AI for changes,
   for example "move desk-2 0.3 m east" or "make the window 2.5 m wide".
 - **Show ids** labels everything in the 2D plan.

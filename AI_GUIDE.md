@@ -107,8 +107,20 @@ for it automatically (`KINDS` in `engine/app.js`):
 | doors (openings) | `state.openAngle` (0–90) |
 
 Built-in rules: a locked door can't be opened, and a door can't be locked while it's open.
-The state in the level file is the **starting** state. Changes made with the
-on-page controls stay in memory until Reset or reload.
+The state in the level file is the **starting** state.
+
+## Editing in the browser (the user does this without code)
+
+The user can drag furniture in the 2D plan (5 cm grid, Shift for 1 cm steps),
+rotate it with buttons or `R`, type exact X / Z / rotation, and undo with Ctrl+Z.
+Objects with `on: '<id>'` move and rotate with their host. Openings and
+`attachedTo` parts can't be dragged.
+
+These edits, and device changes, are **saved in that browser only** (localStorage
+key `smart-room:<level id>`). They override the level file in that browser until
+the user presses **Reset to original**. To make an edited layout permanent, ask
+the user to press **Copy level data** and paste it to you, then write the new
+positions and rotations into the level file.
 
 ## How to make the next level
 
